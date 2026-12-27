@@ -18,12 +18,13 @@ This sets up the web app that the AI-Proposal app uses to read the catalog and l
 - **Totals webhook URL** (in the app's sent-totals settings): paste the same Web app URL. Sent offers are appended to the Transaction Log.
 
 ## Security note
-"Anyone" means anyone who has the URL can read the catalog and write rows to the Transaction Log. Keep the URL private. Add rate limits or a shared secret later.
+"Anyone" is required by Google Apps Script so the Vercel proxy can call the URL without interactive Google sign-in. Access is gated by the required `API_TOKEN` shared secret below, and the Vercel endpoints enforce per-IP rate limits. Still, keep the Web app URL private.
 
 ## Sheet requirements
 - **Catalog** tab: headers `Item_Code … Standard_Scope_Note, VAT_Percent`. Prices are formulas based on `Currency_Rates`.
 - **Transaction Log** tab: headers in row 7 (column names must match exactly). Data starts on row 8.
 - Share the sheet with the account that deploys the script, so it can read and write.
+- Optional overrides: you can set `CATALOG_SHEET_ID` and `LOG_SHEET_ID` in **Project Settings → Script Properties** instead of editing `Code.gs`.
 
 ## After changing the code
 Use **Deploy → Manage deployments → Edit (pencil) → New version → Deploy**. The URL stays the same.

@@ -11,13 +11,18 @@
  *         Execute as: Me    Who has access: Anyone   (the app needs "Anyone")
  */
 
-const CATALOG_SHEET_ID = '12Tu37IErReIyo7Y2GTz0eUrU9TEL88sErL4B8TUnzHs';
-const LOG_SHEET_ID = '13LnrglPlw6L9LXMmqIFuEzK8fSioUM5Jzb5OFNIkf2k';
+const DEFAULT_CATALOG_SHEET_ID = '12Tu37IErReIyo7Y2GTz0eUrU9TEL88sErL4B8TUnzHs';
+const DEFAULT_LOG_SHEET_ID = '13LnrglPlw6L9LXMmqIFuEzK8fSioUM5Jzb5OFNIkf2k';
 const CATALOG_TAB = 'Catalog';
 const LOG_TAB = 'Transaction Log';
 const LOG_HEADER_ROW = 7;
 const LOG_FIRST_DATA_ROW = 8;
 const MAX_TEXT_LENGTH = 500;
+
+function getSheetId(propName, fallback) {
+  const val = PropertiesService.getScriptProperties().getProperty(propName);
+  return val && val.trim() ? val.trim() : fallback;
+}
 
 // The shared secret lives in Script Properties as API_TOKEN (not in this file).
 // Vercel sends it as ?token=... so the browser never sees it.
@@ -31,7 +36,7 @@ function doGet(e) {
   if (!isAuthorized(e)) return jsonOut({ error: 'Unauthorized' });
   if (e.parameter && e.parameter.view === 'totals') return getTotals();
   try {
-    const sheet = SpreadsheetApp.openById(CATALOG_SHEET_ID).getSheetByName(CATALOG_TAB);
+    const sheet = SpreadsheetApp.openById(getSheetId('CATALOG_SHEET_ID', DEFAULT_CATALOG_SHEET_ID)).getSheetByName(CATALOG_TAB);
     if (!sheet) return jsonOut({ error: 'Catalog tab not found.' });
 
     const values = sheet.getDataRange().getValues();
@@ -61,7 +66,7 @@ function doPost(e) {
       return jsonOut({ error: 'Offer must be a JSON object.' });
     }
 
-    const sheet = SpreadsheetApp.openById(LOG_SHEET_ID).getSheetByName(LOG_TAB);
+    const sheet = SpreadsheetApp.openById(getSheetId('LOG_SHEET_ID', DEFAULT_LOG_SHEET_ID)).getSheetByName(LOG_TAB);
     if (!sheet) return jsonOut({ error: 'Transaction Log tab not found.' });
 
     const lastCol = sheet.getLastColumn();
@@ -106,7 +111,7 @@ function doPost(e) {
 // Returns the sent-offer rows from the Transaction Log (used by the app's totals view).
 function getTotals() {
   try {
-    const sheet = SpreadsheetApp.openById(LOG_SHEET_ID).getSheetByName(LOG_TAB);
+    const sheet = SpreadsheetApp.openById(getSheetId('LOG_SHEET_ID', DEFAULT_LOG_SHEET_ID)).getSheetByName(LOG_TAB);
     if (!sheet) return jsonOut({ error: 'Transaction Log tab not found.' });
 
     const lastRow = sheet.getLastRow();
