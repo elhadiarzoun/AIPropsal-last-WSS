@@ -56,8 +56,11 @@
     <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
       <div class="flex h-16 items-center justify-between gap-3">
         <button onclick="navigate('new')" class="flex items-center gap-2.5 text-start">
-          <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#0F172A] to-[#2563EB] text-white shadow-sm shrink-0">
-            <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z"/></svg>
+          <div class="flex h-9 items-center justify-center shrink-0">
+            <img id="brand-logo" alt="Company logo" class="hidden h-9 w-auto max-w-[150px] object-contain" />
+            <div id="brand-fallback" class="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#0F172A] to-[#2563EB] text-white shadow-sm">
+              <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z"/></svg>
+            </div>
           </div>
           <div>
             <div class="flex items-center gap-1.5">
@@ -67,6 +70,11 @@
             <p id="nav-subtitle" class="hidden md:block text-[11px] text-slate-500 leading-none mt-0.5"></p>
           </div>
         </button>
+
+        <label class="no-print hidden sm:inline-flex items-center gap-1.5 cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50">
+          <span id="logo-change-text">Change logo</span>
+          <input id="logo-file-input" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" class="hidden" onchange="handleLogoUpload(event)" />
+        </label>
 
         <!-- Desktop Tabs (fixed spans so IDs are never overwritten) -->
         <nav class="hidden md:flex items-center gap-1 rounded-xl bg-slate-100 p-1 border border-slate-200/70">
@@ -204,6 +212,8 @@
       SAVED: 'ai_proposal_saved_list',
       TOTALS_LOG: 'ai_proposal_sent_totals',
       TOTALS_WEBHOOK: 'ai_proposal_totals_webhook',
+      LOGO: 'ai_proposal_logo_data',
+      FOOTER: 'ai_proposal_footer',
     };
 
     const SECTORS = [
@@ -564,6 +574,14 @@
       currency: 'EGP',
       rawInquiry: '',
       totalsWebhookUrl: localStorage.getItem(LS.TOTALS_WEBHOOK) || '',
+      logoDataUrl: localStorage.getItem(LS.LOGO) || '',
+      footer: (() => {
+        const defaults = { name: '', address: '', phone: '', email: '', website: '', taxId: '' };
+        try {
+          const saved = JSON.parse(localStorage.getItem(LS.FOOTER) || '{}');
+          return { ...defaults, ...(saved && typeof saved === 'object' ? saved : {}) };
+        } catch { return defaults; }
+      })(),
       sentTotals: (() => {
         try {
           const saved = JSON.parse(localStorage.getItem(LS.TOTALS_LOG) || '[]');
@@ -1715,7 +1733,52 @@
       });
     }
 
+    function applyBrandLogo() {
+      const img = document.getElementById('brand-logo');
+      const fallback = document.getElementById('brand-fallback');
+      const label = document.getElementById('logo-change-text');
+      if (label) label.textContent = state.lang === 'ar' ? 'تغيير الشعار' : 'Change logo';
+      if (!img || !fallback) return;
+      img.onload = () => { img.classList.remove('hidden'); fallback.classList.add('hidden'); };
+      img.onerror = () => { img.classList.add('hidden'); fallback.classList.remove('hidden'); };
+      img.src = state.logoDataUrl || 'images/logo.png';
+    }
+
+    function logoSrc() {
+      return state.logoDataUrl || 'images/logo.png';
+    }
+
+    function handleLogoUpload(event) {
+      const input = event.target;
+      const file = input.files && input.files[0];
+      input.value = '';
+      if (!file) return;
+      if (file.size > 300 * 1024) {
+        toast(state.lang === 'ar' ? 'الملف كبير جداً' : 'Logo is too large', state.lang === 'ar' ? 'الحد الأقصى 300 كيلوبايت' : 'Maximum size is 300 KB', 'error');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          localStorage.setItem(LS.LOGO, reader.result);
+          state.logoDataUrl = reader.result;
+          applyBrandLogo();
+          render();
+          toast(state.lang === 'ar' ? 'تم تحديث الشعار' : 'Logo updated', '', 'success');
+        } catch {
+          toast(state.lang === 'ar' ? 'تعذر حفظ الشعار' : 'Could not save the logo', state.lang === 'ar' ? 'المساحة المحلية ممتلئة' : 'Browser storage is full', 'error');
+        }
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function saveFooterField(key, value) {
+      state.footer[key] = value;
+      try { localStorage.setItem(LS.FOOTER, JSON.stringify(state.footer)); } catch { /* storage full: keep in memory */ }
+    }
+
     function render() {
+      applyBrandLogo();
       applyDocumentLangDir();
       updateNavUI();
       const root = document.getElementById('app-root');
@@ -1856,7 +1919,8 @@
                   <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-4 border-b border-slate-200 pb-6">
                     <div class="space-y-1.5 flex-1">
                       <span class="text-[11px] font-bold uppercase tracking-widest text-blue-600">${esc(t('docHeaderTitle'))}</span>
-                      <input type="text" disabled value="${esc(d.companyName)}" class="print-input block w-full text-xl sm:text-2xl font-extrabold text-slate-900 bg-transparent rounded-lg px-0 py-0.5 cursor-not-allowed" />
+                      <img src="${esc(logoSrc())}" alt="${esc(d.companyName)}" class="h-14 w-auto max-w-[240px] object-contain" onerror="this.style.display='none'; this.nextElementSibling.classList.remove('hidden');" />
+                      <input type="text" disabled value="${esc(d.companyName)}" class="hidden print-input block w-full text-xl sm:text-2xl font-extrabold text-slate-900 bg-transparent rounded-lg px-0 py-0.5 cursor-not-allowed" />
                       <div class="flex flex-wrap items-center gap-2 pt-1 text-xs text-slate-500">
                         <span>${esc(t('preparedFor'))}</span>
                         <input type="text" value="${esc(d.clientName)}" oninput="state.activeProposal.clientName=this.value" class="print-input font-semibold text-slate-900 bg-slate-50 border border-slate-200 rounded-md px-2 py-0.5 focus:outline-none" />
@@ -1979,6 +2043,23 @@
                         </div>`).join('')}
                     </div>
                   </section>
+                  <footer class="pt-6 border-t border-slate-200 space-y-3">
+                    <span class="text-[11px] font-bold uppercase tracking-widest text-slate-400">${state.lang === 'ar' ? 'بيانات الشركة' : 'Company details'}</span>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                      ${[
+                        ['name', state.lang === 'ar' ? 'اسم الشركة' : 'Company name', 'text'],
+                        ['taxId', state.lang === 'ar' ? 'الرقم الضريبي' : 'Tax ID', 'text'],
+                        ['address', state.lang === 'ar' ? 'العنوان' : 'Address', 'text'],
+                        ['phone', state.lang === 'ar' ? 'الهاتف' : 'Phone', 'tel'],
+                        ['email', state.lang === 'ar' ? 'البريد الإلكتروني' : 'Email', 'email'],
+                        ['website', state.lang === 'ar' ? 'الموقع' : 'Website', 'url'],
+                      ].map(([key, label, type]) => `
+                        <label class="block space-y-1">
+                          <span class="font-semibold text-slate-500">${esc(label)}</span>
+                          <input type="${type}" dir="${type === 'text' ? 'auto' : 'ltr'}" value="${esc(state.footer[key] || '')}" oninput="saveFooterField('${key}', this.value)" class="print-input w-full rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-slate-800 focus:bg-white focus:outline-none" />
+                        </label>`).join('')}
+                    </div>
+                  </footer>
                 </div>
               </div>
 
