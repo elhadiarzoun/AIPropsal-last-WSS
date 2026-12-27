@@ -28,6 +28,7 @@ function isAuthorized(e) {
 
 function doGet(e) {
   if (!isAuthorized(e)) return jsonOut({ error: 'Unauthorized' });
+  if (e.parameter && e.parameter.view === 'totals') return getTotals();
   try {
     const sheet = SpreadsheetApp.openById(CATALOG_SHEET_ID).getSheetByName(CATALOG_TAB);
     if (!sheet) return jsonOut({ error: 'Catalog tab not found.' });
@@ -99,6 +100,43 @@ function doPost(e) {
   } catch (err) {
     return jsonOut({ error: 'Could not log the offer: ' + err.message });
   }
+}
+
+// Returns the sent-offer rows from the Transaction Log (used by the app's totals view).
+function getTotals() {
+  try {
+    const sheet = SpreadsheetApp.openById(LOG_SHEET_ID).getSheetByName(LOG_TAB);
+    if (!sheet) return jsonOut({ error: 'Transaction Log tab not found.' });
+
+    const lastRow = sheet.getLastRow();
+    const lastCol = sheet.getLastColumn();
+    if (lastRow < LOG_FIRST_DATA_ROW) return jsonOut({ items: [] });
+
+    const headers = sheet.getRange(LOG_HEADER_ROW, 1, 1, lastCol).getValues()[0]
+      .map((h) => String(h).trim());
+    const rows = sheet.getRange(LOG_FIRST_DATA_ROW, 1, lastRow - LOG_FIRST_DATA_ROW + 1, lastCol).getValues();
+    const tz = Session.getScriptTimeZone();
+
+    const items = [];
+    rows.forEach((row) => {
+      const obj = {};
+      headers.forEach((h, c) => {
+        if (h) obj[h] = displayCell(h, row[c], tz);
+      });
+      if (obj.Ref_No || obj.Client_Name) items.push(obj);
+    });
+    return jsonOut({ items: items });
+  } catch (err) {
+    return jsonOut({ error: 'Could not read the totals: ' + err.message });
+  }
+}
+
+// Dates and times come out of Sheets as Date objects; send them as plain text.
+function displayCell(header, v, tz) {
+  if (v instanceof Date) {
+    return Utilities.formatDate(v, tz, header === 'Time' ? 'HH:mm' : 'yyyy-MM-dd');
+  }
+  return v;
 }
 
 // Stops spreadsheet formulas from being injected through client-typed text.

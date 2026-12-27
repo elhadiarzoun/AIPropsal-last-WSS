@@ -177,6 +177,7 @@
             </div>
             <div class="flex flex-wrap gap-2">
               <button id="btn-upload-tot" onclick="document.getElementById('upload-totals-file').click()" class="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"></button>
+              <button id="btn-refresh-tot" onclick="loadTotalsFromSheet(false)" class="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"></button>
               <button id="btn-download-tot" onclick="downloadTotalsCSV()" class="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"></button>
             </div>
           </div>
@@ -1458,6 +1459,65 @@
       reader.readAsText(file);
     }
 
+    // Reads sent offers from the Transaction Log through the same Apps Script web app.
+    // The sheet is the source; rows are merged by Ref_No, so local-only rows are kept.
+    async function loadTotalsFromSheet(quiet = false) {
+      if (!state.totalsWebhookUrl || window.location.protocol === 'file:') {
+        if (!quiet) toast(state.lang === 'ar' ? 'اربط شيت الإجماليات أولاً' : 'Connect the Totals Sheet first', '', 'info');
+        return;
+      }
+      try {
+        const sep = state.totalsWebhookUrl.includes('?') ? '&' : '?';
+        const res = await fetch('/api/fetch-catalog', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: state.totalsWebhookUrl + sep + 'view=totals' }),
+        });
+        const data = await res.json();
+        if (!res.ok || !Array.isArray(data.items)) throw new Error(data.error || 'Could not read the Totals Sheet.');
+
+        const fromSheet = normalizeTotalsFromSheet(data.items);
+        const merged = [...state.sentTotals];
+        fromSheet.forEach((row) => {
+          const idx = merged.findIndex((m) => m.refNo === row.refNo);
+          if (idx >= 0) merged[idx] = row;
+          else merged.push(row);
+        });
+        state.sentTotals = merged;
+        localStorage.setItem(LS.TOTALS_LOG, JSON.stringify(merged));
+
+        const stEl = document.getElementById('modal-totals-status');
+        if (stEl) stEl.textContent = state.lang === 'ar' ? `${merged.length} عروض مسجلة` : `${merged.length} sent offers`;
+        if (state.screen === 'saved') render();
+        if (!quiet) toast(state.lang === 'ar' ? 'تم تحديث الإجماليات' : 'Totals refreshed from sheet', `${fromSheet.length} rows`);
+      } catch (err) {
+        if (!quiet) toast(state.lang === 'ar' ? 'تعذر تحديث الإجماليات' : 'Could not refresh totals', err.message, 'error');
+      }
+    }
+
+    function normalizeTotalsFromSheet(items) {
+      return items
+        .filter((r) => r && (r.Ref_No || r.Client_Name))
+        .map((r) => ({
+          date: String(r.Date || ''),
+          time: String(r.Time || ''),
+          refNo: String(r.Ref_No || ''),
+          companyName: String(r.Company_Name || ''),
+          clientName: String(r.Client_Name || 'Client'),
+          clientPhone: String(r.Client_Phone || ''),
+          sector: String(r.Sector || ''),
+          currency: String(r.Currency || 'EGP'),
+          vatAmount: parseNum(r.VAT_Amount, 0),
+          totalAmount: parseNum(r.Total_Amount, 0),
+          profitMargin: String(r.Profit_Margin || '20%'),
+          durationDays: Math.max(1, Math.round(parseNum(r.Duration_Days, 1))),
+          itemsCount: Math.max(1, Math.round(parseNum(r.Items_Count, 1))),
+          offerStatus: String(r.Offer_Status || 'Pending'),
+          sentVia: String(r.Sent_Via || 'Sheet'),
+          itemsSummary: String(r.Items_Summary || ''),
+        }));
+    }
+
     function handleTotalsFileUpload(event) {
       const file = event.target.files?.[0];
       event.target.value = '';
@@ -1507,6 +1567,7 @@
       document.getElementById('btn-reset-default').textContent = t('resetDefault');
       document.getElementById('modal-tot-title').textContent = t('modalTotTitle');
       document.getElementById('btn-upload-tot').textContent = t('uploadCSV');
+      document.getElementById('btn-refresh-tot').textContent = state.lang === 'ar' ? 'تحديث من الشيت' : 'Refresh from sheet';
       document.getElementById('btn-download-tot').textContent = t('downloadCSV');
       document.getElementById('modal-webhook-label').textContent = t('modalWebhookLabel');
       document.getElementById('btn-use-same-url').textContent = t('useSameUrl');
@@ -2241,6 +2302,9 @@
     render();
     if (state.catalogUrl && window.location.protocol !== 'file:') {
       fetchCatalogFromRemote(state.catalogUrl, true).catch(() => {});
+    }
+    if (state.totalsWebhookUrl && window.location.protocol !== 'file:') {
+      loadTotalsFromSheet(true).catch(() => {});
     }
   </script>
 </body>
