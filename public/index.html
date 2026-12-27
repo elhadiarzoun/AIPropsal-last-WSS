@@ -157,7 +157,7 @@
               <button id="sync-catalog-btn" onclick="syncCatalogFromUrl()" class="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 shrink-0"></button>
             </div>
             <p class="mt-1.5 text-[11px] text-slate-500">
-              <code dir="ltr" class="bg-slate-100 px-1 rounded inline-block">Item_Code, Company_Name, Sector, Item_Name, Unit, Unit_Price_USD, Unit_Price_EGP, Unit_Price_SAR, Unit_Price_AED, Timeframe_Days, Standard_Scope_Note</code>
+              <code dir="ltr" class="bg-slate-100 px-1 rounded inline-block">Item_Code, Company_Name, Sector, Item_Name, Item_Name_AR, Unit, Unit_AR, Unit_Price_USD, Unit_Price_EGP, Unit_Price_SAR, Unit_Price_AED, Timeframe_Days, VAT_Percent, Standard_Scope_Note, Standard_Scope_Note_AR</code>
             </p>
           </div>
 
@@ -302,7 +302,7 @@
         vatAmount: 'VAT Amount',
         estDelivery: 'Estimated Delivery',
         daysUnit: 'Days',
-        profitMargin: 'Internal Profit Margin (%)',
+        profitMargin: 'Service Margin (%)',
         offerStatus: 'Offer Status',
         btnSave: 'Save Proposal',
         btnWhatsApp: 'Copy for WhatsApp / Email',
@@ -340,7 +340,7 @@
         modalSub: 'Read Catalog + Company Name from Google Drive & write Sent Totals + Date',
         modalDriveTitle: 'One-Time Google Drive Connection (Reads Catalog & Writes Totals)',
         copyScriptBtn: 'Copy Google Drive Script',
-        modalDriveDesc: 'In your Google Sheet: Extensions → Apps Script → paste the script → Deploy → New deployment → Web app (Execute as: Me, Access: Anyone) → paste the https://script.google.com/macros/s/.../exec URL below.',
+        modalDriveDesc: 'In your Google Sheet: Extensions → Apps Script → paste the script → set API_TOKEN in Script Properties (matching Vercel APPS_SCRIPT_TOKEN; optionally set CATALOG_SHEET_ID & LOG_SHEET_ID) → Deploy → New deployment → Web app (Execute as: Me, Access: Anyone) → paste the https://script.google.com/macros/s/.../exec URL below.',
         modalCatTitle: '1. AI-Proposal Pricing & Timeframes Catalog',
         uploadCSV: '↑ Upload CSV',
         downloadCSV: '↓ Download CSV',
@@ -420,7 +420,7 @@
         vatAmount: 'قيمة الضريبة',
         estDelivery: 'مدة التنفيذ التقديرية',
         daysUnit: 'يوم',
-        profitMargin: 'هامش الربح الداخلي (%)',
+        profitMargin: 'هامش الخدمة (%)',
         offerStatus: 'حالة العرض',
         btnSave: 'حفظ العرض',
         btnWhatsApp: 'نسخ للواتساب / الإيميل',
@@ -458,7 +458,7 @@
         modalSub: 'قراءة الكتالوج واسم الشركة من جوجل درايف وتسجيل إجماليات العروض والتاريخ',
         modalDriveTitle: 'ربط جوجل درايف لمرة واحدة (قراءة الكتالوج + كتابة الإجماليات)',
         copyScriptBtn: 'نسخ كود Google Apps Script',
-        modalDriveDesc: 'في ملف جوجل شيت: Extensions ← Apps Script ← الصق الكود ← Deploy ← New deployment ← Web app (Execute as: Me و Access: Anyone) ← ثم الصق الرابط بالأسفل.',
+        modalDriveDesc: 'في ملف جوجل شيت: Extensions ← Apps Script ← الصق الكود ← أضف API_TOKEN في Script Properties (مطابق لـ APPS_SCRIPT_TOKEN في Vercel، واختيارياً CATALOG_SHEET_ID و LOG_SHEET_ID) ← Deploy ← New deployment ← Web app (Execute as: Me و Access: Anyone) ← ثم الصق الرابط بالأسفل.',
         modalCatTitle: '1. شيت كتالوج الأسعار والمدد الزمنية',
         uploadCSV: '↑ رفع CSV',
         downloadCSV: '↓ تحميل CSV',
@@ -767,17 +767,6 @@
       state.isGenerating = false;
       state.screen = screen;
       render();
-    }
-
-    function extractNum(text, regexes, fallback) {
-      for (const re of regexes) {
-        const m = text.match(re);
-        if (m && m[1]) {
-          const v = parseInt(m[1], 10);
-          if (v > 0 && v < 5000) return v;
-        }
-      }
-      return fallback;
     }
 
     function getCompanyFilteredCatalog(sector) {
@@ -1413,8 +1402,8 @@
     }
 
     function downloadCatalogCSV() {
-      const headers = ['Item_Code','Company_Name','Sector','Item_Name','Unit','Unit_Price_USD','Unit_Price_EGP','Unit_Price_SAR','Unit_Price_AED','Timeframe_Days','Standard_Scope_Note'];
-      const rows = state.catalogItems.map((it) => headers.map((h) => it[h] ?? ''));
+      const headers = ['Item_Code','Company_Name','Sector','Item_Name','Item_Name_AR','Unit','Unit_AR','Unit_Price_USD','Unit_Price_EGP','Unit_Price_SAR','Unit_Price_AED','Timeframe_Days','VAT_Percent','Standard_Scope_Note','Standard_Scope_Note_AR'];
+      const rows = state.catalogItems.map((it) => headers.map((h) => h === 'VAT_Percent' ? (it[h] ?? 14) : (it[h] ?? '')));
       triggerCSVDownload('AI-Proposal-Pricing-Catalog.csv', buildCSVString(headers, rows));
       toast(state.lang === 'ar' ? 'تم تحميل ملف الكتالوج' : 'Catalog CSV Downloaded', `${state.catalogItems.length} items`);
     }
@@ -1543,56 +1532,116 @@
 
     async function copyAppsScriptCode() {
       const script = [
-        'var CATALOG_SPREADSHEET_ID = "";',
-        'var CATALOG_TAB_NAME = "";',
-        'var TOTALS_SPREADSHEET_ID = "";',
-        'var TOTALS_TAB_NAME = "Sent Offers Totals";',
+        'const CATALOG_TAB = "Catalog";',
+        'const LOG_TAB = "Transaction Log";',
+        'const LOG_HEADER_ROW = 7;',
+        'const LOG_FIRST_DATA_ROW = 8;',
+        'const MAX_TEXT_LENGTH = 500;',
         '',
-        'function doGet() {',
-        '  var ss = CATALOG_SPREADSHEET_ID ? SpreadsheetApp.openById(CATALOG_SPREADSHEET_ID) : SpreadsheetApp.getActiveSpreadsheet();',
-        '  var sheet = CATALOG_TAB_NAME ? (ss.getSheetByName(CATALOG_TAB_NAME) || ss.getSheets()[0]) : ss.getSheets()[0];',
-        '  var values = sheet.getDataRange().getValues();',
-        '  if (values.length < 2) return ContentService.createTextOutput(JSON.stringify({ items: [] })).setMimeType(ContentService.MimeType.JSON);',
-        '  var headers = values[0].map(function(h){ return String(h).trim(); });',
-        '  var items = [];',
-        '  for (var r = 1; r < values.length; r++) {',
-        '    var obj = {}; var empty = true;',
-        '    for (var c = 0; c < headers.length; c++) {',
-        '      obj[headers[c]] = values[r][c];',
-        '      if (values[r][c] !== "") empty = false;',
+        'function getSpreadsheet(propName) {',
+        '  const id = PropertiesService.getScriptProperties().getProperty(propName);',
+        '  return id && id.trim() ? SpreadsheetApp.openById(id.trim()) : SpreadsheetApp.getActiveSpreadsheet();',
+        '}',
+        '',
+        'function isAuthorized(e) {',
+        '  const expected = PropertiesService.getScriptProperties().getProperty("API_TOKEN");',
+        '  const given = e && e.parameter ? e.parameter.token : "";',
+        '  return Boolean(expected) && given === expected;',
+        '}',
+        '',
+        'function doGet(e) {',
+        '  if (!isAuthorized(e)) return jsonOut({ error: "Unauthorized" });',
+        '  if (e.parameter && e.parameter.view === "totals") return getTotals();',
+        '  try {',
+        '    const sheet = getSpreadsheet("CATALOG_SHEET_ID").getSheetByName(CATALOG_TAB);',
+        '    if (!sheet) return jsonOut({ error: "Catalog tab not found." });',
+        '    const values = sheet.getDataRange().getValues();',
+        '    const headers = values[0].map((h) => String(h).trim());',
+        '    const items = [];',
+        '    for (let r = 1; r < values.length; r++) {',
+        '      const row = values[r];',
+        '      const obj = {};',
+        '      headers.forEach((h, c) => { if (h) obj[h] = row[c]; });',
+        '      if (!obj.Item_Code || !obj.Item_Name) continue;',
+        '      if (obj.VAT_Percent === "" || obj.VAT_Percent === null || obj.VAT_Percent === undefined) {',
+        '        obj.VAT_Percent = 14;',
+        '      }',
+        '      items.push(obj);',
         '    }',
-        '    if (!empty) items.push(obj);',
+        '    return jsonOut({ items: items });',
+        '  } catch (err) {',
+        '    return jsonOut({ error: "Could not read the catalog: " + err.message });',
         '  }',
-        '  return ContentService.createTextOutput(JSON.stringify({ ok: true, items: items })).setMimeType(ContentService.MimeType.JSON);',
         '}',
         '',
         'function doPost(e) {',
-        '  var ss = TOTALS_SPREADSHEET_ID ? SpreadsheetApp.openById(TOTALS_SPREADSHEET_ID) : SpreadsheetApp.getActiveSpreadsheet();',
-        '  var sheet = TOTALS_TAB_NAME ? ss.getSheetByName(TOTALS_TAB_NAME) : ss.getSheets()[0];',
-        '  if (!sheet && TOTALS_TAB_NAME) { sheet = ss.insertSheet(TOTALS_TAB_NAME); }',
-        '  if (sheet.getLastRow() === 0) {',
-        '    sheet.appendRow(["Date","Time","Ref_No","Company_Name","Client_Name","Client_Phone","Sector","Currency","VAT_Amount","Total_Amount","Profit_Margin","Duration_Days","Items_Count","Offer_Status","Sent_Via","Items_Summary"]);',
+        '  if (!isAuthorized(e)) return jsonOut({ error: "Unauthorized" });',
+        '  try {',
+        '    const offer = JSON.parse((e && e.postData && e.postData.contents) || "{}");',
+        '    if (!offer || typeof offer !== "object" || Array.isArray(offer)) {',
+        '      return jsonOut({ error: "Offer must be a JSON object." });',
+        '    }',
+        '    const sheet = getSpreadsheet("LOG_SHEET_ID").getSheetByName(LOG_TAB);',
+        '    if (!sheet) return jsonOut({ error: "Transaction Log tab not found." });',
+        '    const lastCol = sheet.getLastColumn();',
+        '    const headers = sheet.getRange(LOG_HEADER_ROW, 1, 1, lastCol).getValues()[0].map((h) => String(h).trim());',
+        '    const values = {',
+        '      Date: offer.date, Time: offer.time, Ref_No: offer.refNo,',
+        '      Company_Name: offer.companyName, Client_Name: offer.clientName, Client_Phone: offer.clientPhone,',
+        '      Sector: offer.sector, Currency: offer.currency, VAT_Amount: offer.vatAmount,',
+        '      Total_Amount: offer.totalAmount, Profit_Margin: offer.profitMargin, Duration_Days: offer.durationDays,',
+        '      Items_Count: offer.itemsCount, Offer_Status: offer.offerStatus, Sent_Via: offer.sentVia,',
+        '      Items_Summary: offer.itemsSummary,',
+        '    };',
+        '    const row = new Array(lastCol).fill("");',
+        '    headers.forEach((h, c) => {',
+        '      if (Object.prototype.hasOwnProperty.call(values, h)) row[c] = safeCell(values[h]);',
+        '    });',
+        '    const nextRow = Math.max(sheet.getLastRow() + 1, LOG_FIRST_DATA_ROW);',
+        '    sheet.getRange(nextRow, 1, 1, lastCol).setValues([row]);',
+        '    return jsonOut({ ok: true, row: nextRow });',
+        '  } catch (err) {',
+        '    return jsonOut({ error: "Could not log the offer: " + err.message });',
         '  }',
-        '  var data = JSON.parse(e.postData.contents);',
-        '  sheet.appendRow([',
-        '    data.date || "",',
-        '    data.time || "",',
-        '    data.refNo || "",',
-        '    data.companyName || "",',
-        '    data.clientName || "",',
-        '    data.clientPhone || "",',
-        '    data.sector || "",',
-        '    data.currency || "",',
-        '    Number(data.vatAmount || 0),',
-        '    Number(data.totalAmount || 0),',
-        '    data.profitMargin || "20%",',
-        '    Number(data.durationDays || 0),',
-        '    Number(data.itemsCount || 0),',
-        '    data.offerStatus || "Pending",',
-        '    data.sentVia || "",',
-        '    data.itemsSummary || ""',
-        '  ]);',
-        '  return ContentService.createTextOutput(JSON.stringify({ ok: true })).setMimeType(ContentService.MimeType.JSON);',
+        '}',
+        '',
+        'function getTotals() {',
+        '  try {',
+        '    const sheet = getSpreadsheet("LOG_SHEET_ID").getSheetByName(LOG_TAB);',
+        '    if (!sheet) return jsonOut({ error: "Transaction Log tab not found." });',
+        '    const lastRow = sheet.getLastRow();',
+        '    const lastCol = sheet.getLastColumn();',
+        '    if (lastRow < LOG_FIRST_DATA_ROW) return jsonOut({ items: [] });',
+        '    const headers = sheet.getRange(LOG_HEADER_ROW, 1, 1, lastCol).getValues()[0].map((h) => String(h).trim());',
+        '    const rows = sheet.getRange(LOG_FIRST_DATA_ROW, 1, lastRow - LOG_FIRST_DATA_ROW + 1, lastCol).getValues();',
+        '    const tz = Session.getScriptTimeZone();',
+        '    const items = [];',
+        '    rows.forEach((row) => {',
+        '      const obj = {};',
+        '      headers.forEach((h, c) => { if (h) obj[h] = displayCell(h, row[c], tz); });',
+        '      if (obj.Ref_No || obj.Client_Name) items.push(obj);',
+        '    });',
+        '    return jsonOut({ items: items });',
+        '  } catch (err) {',
+        '    return jsonOut({ error: "Could not read the totals: " + err.message });',
+        '  }',
+        '}',
+        '',
+        'function displayCell(header, v, tz) {',
+        '  if (v instanceof Date) return Utilities.formatDate(v, tz, header === "Time" ? "HH:mm" : "yyyy-MM-dd");',
+        '  return v;',
+        '}',
+        '',
+        'function safeCell(v) {',
+        '  if (v === null || v === undefined) return "";',
+        '  if (typeof v === "number") return v;',
+        '  let s = String(v).slice(0, MAX_TEXT_LENGTH);',
+        '  if (/^[=+\\-@]/.test(s)) s = "\'" + s;',
+        '  return s;',
+        '}',
+        '',
+        'function jsonOut(obj) {',
+        '  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);',
         '}',
       ].join('\n');
       try {
@@ -1686,8 +1735,8 @@
     }
 
     async function copySampleCSV() {
-      const headers = ['Item_Code','Company_Name','Sector','Item_Name','Unit','Unit_Price_USD','Unit_Price_EGP','Unit_Price_SAR','Unit_Price_AED','Timeframe_Days','Standard_Scope_Note'];
-      const rows = DEFAULT_CATALOG.map((it) => headers.map((h) => it[h]));
+      const headers = ['Item_Code','Company_Name','Sector','Item_Name','Item_Name_AR','Unit','Unit_AR','Unit_Price_USD','Unit_Price_EGP','Unit_Price_SAR','Unit_Price_AED','Timeframe_Days','VAT_Percent','Standard_Scope_Note','Standard_Scope_Note_AR'];
+      const rows = DEFAULT_CATALOG.map((it) => headers.map((h) => h === 'VAT_Percent' ? (it[h] ?? 14) : (it[h] ?? '')));
       try {
         await navigator.clipboard.writeText(buildCSVString(headers, rows));
         toast(state.lang === 'ar' ? 'تم نسخ نموذج CSV' : 'Sample CSV Copied', '');

@@ -65,9 +65,21 @@ module.exports = async function handler(req, res) {
     const validItems = catalogItems.filter(
       (i) => i && typeof i === "object" && i.Item_Code && i.Item_Name
     );
-    const sectorItems = validItems.filter(
+    const wantedCompany = String(companyName || "").trim().toLowerCase();
+    const companyItems = wantedCompany
+      ? validItems.filter(
+          (i) => !i.Company_Name || String(i.Company_Name).trim().toLowerCase() === wantedCompany
+        )
+      : validItems;
+    const baseItems = companyItems.length ? companyItems : validItems;
+    const companySectorItems = baseItems.filter(
       (i) => String(i.Sector).toLowerCase() === String(sector).toLowerCase()
     );
+    const sectorItems = companySectorItems.length
+      ? companySectorItems
+      : validItems.filter(
+          (i) => String(i.Sector).toLowerCase() === String(sector).toLowerCase()
+        );
     if (!sectorItems.length) {
       return res.status(200).json({ fallback: true, source: "fallback", reason: "no-sector-items" });
     }
