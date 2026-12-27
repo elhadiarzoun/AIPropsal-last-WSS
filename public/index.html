@@ -576,7 +576,14 @@
       totalsWebhookUrl: localStorage.getItem(LS.TOTALS_WEBHOOK) || '',
       logoDataUrl: localStorage.getItem(LS.LOGO) || '',
       footer: (() => {
-        const defaults = { name: '', address: '', phone: '', email: '', website: '', taxId: '' };
+        const defaults = {
+          name: 'ATC FOR SMART SOLUTIONS',
+          taxId: '456',
+          address: '23 ORABI STREET - AZBAKIA',
+          phone: '01281841064',
+          email: 'gm@atcgroup-egy.com',
+          website: 'www.atcgroup.com',
+        };
         try {
           const saved = JSON.parse(localStorage.getItem(LS.FOOTER) || '{}');
           return { ...defaults, ...(saved && typeof saved === 'object' ? saved : {}) };
